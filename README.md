@@ -22,7 +22,7 @@
 
 ## Sintomi
 
-Il problema si presentava dopo un blackout e aveva i seguenti sintomi:
+Il problema si è presentato dopo un blackout e mostrava i seguenti sintomi:
 
 - Windows 10 andava in BSOD circa cinque secondi dopo il collegamento del dongle;
 - la schermata blu indicava `Wdf01000.sys`;
@@ -32,7 +32,7 @@ Il problema si presentava dopo un blackout e aveva i seguenti sintomi:
 - Gestione dispositivi mostrava errori su:
   - `Stealth 600X Gen 2 USB`;
   - `Xbox Controller`;
-- erano comparsi errori come Codice 10 e Codice 28.
+- comparivano errori come Codice 10 e Codice 28.
 
 ## Configurazione interessata
 
@@ -46,7 +46,7 @@ La procedura è stata verificata con:
 USB\VID_10F5&PID_004C
 ```
 
-L’identificativo può essere controllato da:
+L’identificativo hardware può essere controllato da:
 
 ```text
 Gestione dispositivi
@@ -54,6 +54,11 @@ Gestione dispositivi
 → Dettagli
 → ID hardware
 ```
+
+> Questa guida è basata sul VID/PID specifico del dispositivo utilizzato durante la diagnosi.  
+> Non applicare automaticamente gli stessi comandi a un modello differente.
+
+---
 
 ## Verifiche effettuate
 
@@ -124,6 +129,8 @@ Il crash avveniva quindi durante l’avvio Plug and Play e la gestione energetic
 
 `Wdf01000.sys` era il punto in cui Windows andava in crash, ma non necessariamente la causa originale del problema.
 
+---
+
 ## Causa probabile
 
 La causa più plausibile era una configurazione Plug and Play corrotta o incoerente associata al dongle.
@@ -146,71 +153,167 @@ Quando `xboxgip.sys` tentava di avviare l’interfaccia Xbox del dongle, il fram
 
 ---
 
-# Soluzione
+## Soluzione
 
-## 1. Scollegare il dongle
+### 1. Preparare il sistema
 
 Prima di procedere:
 
 1. scollegare il dongle Turtle Beach;
 2. lasciare spente le cuffie;
 3. chiudere Turtle Beach Control Center;
-4. aprire PowerShell come amministratore.
+4. scollegare eventuali controller Xbox o periferiche Xbox aggiuntive;
+5. aprire PowerShell come amministratore.
 
 Il dongle deve restare scollegato durante tutta la pulizia.
 
-## 2. Individuare le vecchie istanze PnP
+---
+
+### 2. Individuare le istanze USB del dongle
 
 Eseguire:
 
 ```powershell
 Get-PnpDevice -PresentOnly:$false |
 Where-Object {
-    $_.InstanceId -like "USB\VID_10F5&PID_004C*" -or
-    $_.FriendlyName -match "Stealth 600|Xbox Controller"
+    $_.InstanceId -like "USB\VID_10F5&PID_004C*"
 } |
 Format-Table Status, Class, FriendlyName, InstanceId -AutoSize
 ```
 
-Il comando non elimina nulla: mostra soltanto le periferiche corrispondenti.
+Questo comando:
 
-Controllare attentamente l’elenco prima di procedere.
+- non elimina nulla;
+- cerca soltanto dispositivi associati al VID/PID del dongle;
+- non intercetta genericamente tutti i controller Xbox presenti nel sistema.
 
-Nel caso risolto, le istanze del dongle risultavano tutte con stato:
+Nel caso risolto erano presenti istanze come:
+
+```text
+Xbox Controller
+Dispositivo USB composito
+Dispositivo di input USB
+```
+
+con stato:
 
 ```text
 Unknown
 ```
 
-## 3. Rimuovere le istanze residue
+---
 
-> **Attenzione:** questo comando deve essere utilizzato soltanto dopo aver controllato l’elenco precedente.  
-> Se sono collegati altri controller Xbox o dispositivi simili, scollegarli prima della pulizia.
+### 3. Individuare gli endpoint audio residui
 
-Con il dongle Turtle Beach ancora scollegato, eseguire:
+Gli endpoint audio Windows possono avere un identificativo `SWD\MMDEVAPI` che non contiene direttamente il VID/PID del dongle.
+
+Per visualizzare gli endpoint audio non presenti associati al nome `Xbox Controller`, eseguire:
 
 ```powershell
-$devices = Get-PnpDevice -PresentOnly:$false |
+Get-PnpDevice -PresentOnly:$false |
 Where-Object {
-    $_.InstanceId -like "USB\VID_10F5&PID_004C*" -or
-    $_.FriendlyName -match "Stealth 600|Xbox Controller"
+    $_.Status -eq "Unknown" -and
+    $_.Class -eq "AudioEndpoint" -and
+    $_.FriendlyName -in @(
+        "Cuffie (Xbox Controller)",
+        "Cuffia auricolare con microfono (Xbox Controller)"
+    )
+} |
+Format-Table Status, Class, FriendlyName, InstanceId -AutoSize
+```
+
+Nel caso documentato erano presenti:
+
+```text
+Cuffie (Xbox Controller)
+Cuffia auricolare con microfono (Xbox Controller)
+```
+
+---
+
+### 4. Controllare attentamente l’elenco
+
+> [!CAUTION]
+> **Non procedere alla rimozione senza aver controllato l’elenco.**
+>
+> Il sistema potrebbe contenere periferiche appartenenti ad altri controller Xbox.
+>
+> Prima di continuare:
+>
+> - scollegare eventuali altri controller Xbox;
+> - verificare che i dispositivi USB mostrati contengano `VID_10F5&PID_004C`;
+> - verificare che gli endpoint audio abbiano stato `Unknown`;
+> - interrompere la procedura se compare una periferica non riconosciuta.
+
+---
+
+### 5. Rimuovere le istanze residue
+
+Il seguente script:
+
+1. seleziona i dispositivi USB con il VID/PID esatto del dongle;
+2. aggiunge soltanto gli endpoint audio `Unknown` con i nomi attesi;
+3. mostra l’elenco completo;
+4. richiede una conferma manuale;
+5. non rimuove nulla finché non viene digitato `RIMUOVI`.
+
+Con il dongle ancora scollegato, eseguire:
+
+```powershell
+$targetUsbDevices = Get-PnpDevice -PresentOnly:$false |
+Where-Object {
+    $_.InstanceId -like "USB\VID_10F5&PID_004C*"
 }
 
+$targetAudioEndpoints = Get-PnpDevice -PresentOnly:$false |
+Where-Object {
+    $_.Status -eq "Unknown" -and
+    $_.Class -eq "AudioEndpoint" -and
+    $_.FriendlyName -in @(
+        "Cuffie (Xbox Controller)",
+        "Cuffia auricolare con microfono (Xbox Controller)"
+    )
+}
+
+$devices = @(
+    $targetUsbDevices
+    $targetAudioEndpoints
+) |
+Where-Object { $_ } |
+Sort-Object InstanceId -Unique
+
+Write-Host ""
+Write-Host "Dispositivi selezionati per la rimozione:" -ForegroundColor Yellow
+Write-Host ""
+
 $devices |
-Sort-Object { $_.InstanceId.Length } -Descending |
-ForEach-Object {
-    Write-Host "Rimozione:" $_.FriendlyName "-" $_.InstanceId
-    pnputil /remove-device "$($_.InstanceId)"
+Format-Table Status, Class, FriendlyName, InstanceId -AutoSize
+
+Write-Host ""
+$confirmation = Read-Host "Controlla attentamente l'elenco e digita RIMUOVI per procedere"
+
+if ($confirmation -eq "RIMUOVI") {
+    $devices |
+    Sort-Object { $_.InstanceId.Length } -Descending |
+    ForEach-Object {
+        Write-Host ""
+        Write-Host "Rimozione:" $_.FriendlyName "-" $_.InstanceId
+        pnputil /remove-device "$($_.InstanceId)"
+    }
+}
+else {
+    Write-Host ""
+    Write-Host "Operazione annullata. Nessun dispositivo è stato rimosso."
 }
 ```
 
-Per ogni periferica Windows dovrebbe mostrare:
+Per ogni periferica rimossa correttamente, Windows dovrebbe mostrare:
 
 ```text
 Rimozione del dispositivo completata.
 ```
 
-Nel caso documentato sono state rimosse correttamente:
+Nel caso documentato sono state rimosse:
 
 ```text
 Cuffie (Xbox Controller)
@@ -220,16 +323,21 @@ Dispositivo di input USB
 Dispositivo USB composito
 ```
 
-## 4. Riavviare Windows
+---
+
+### 6. Riavviare Windows
 
 Dopo la rimozione:
 
 1. lasciare il dongle scollegato;
 2. riavviare il computer;
 3. attendere il caricamento completo del desktop;
-4. aspettare circa un minuto senza aprire Turtle Beach Control Center.
+4. aspettare circa un minuto;
+5. non aprire ancora Turtle Beach Control Center.
 
-## 5. Ricollegare il dongle
+---
+
+### 7. Ricollegare il dongle
 
 Collegare il dongle:
 
@@ -248,7 +356,9 @@ Windows dovrebbe ricreare automaticamente:
 - la periferica HID;
 - l’interfaccia Xbox GIP.
 
-## 6. Accendere le cuffie
+---
+
+### 8. Accendere le cuffie
 
 Accendere le Turtle Beach Stealth 600 Gen 2 USB.
 
@@ -277,7 +387,7 @@ Dopo la rimozione delle vecchie istanze Plug and Play:
 - non è stato necessario reinstallare Windows;
 - non è stato necessario sostituire il dongle.
 
-La soluzione effettiva è stata quindi la pulizia delle istanze PnP associate a:
+La soluzione effettiva è stata la pulizia delle istanze PnP associate a:
 
 ```text
 USB\VID_10F5&PID_004C
@@ -313,10 +423,10 @@ Per ridurre il rischio che si ripresenti:
 
 - lasciare il dongle nella stessa porta USB posteriore;
 - evitare hub USB e porte frontali del case;
-- non scollegare il dongle durante aggiornamenti firmware;
+- non scollegare il dongle durante gli aggiornamenti firmware;
 - non interrompere Turtle Beach Control Center durante l’applicazione delle impostazioni;
 - non togliere alimentazione al PC durante l’arresto;
-- dopo un blackout, avviare Windows inizialmente senza dongle se compaiono comportamenti anomali;
+- dopo un blackout, avviare Windows senza dongle se compaiono comportamenti anomali;
 - collegare il dongle soltanto dopo il caricamento completo del desktop;
 - utilizzare una ciabatta con protezione da sovratensioni;
 - valutare l’utilizzo di un piccolo UPS.
@@ -325,7 +435,7 @@ Se il PC entra in un ciclo continuo di BSOD:
 
 1. scollegare immediatamente il dongle;
 2. lasciare avviare Windows senza il dispositivo;
-3. ripetere la pulizia delle istanze PnP.
+3. ripetere la verifica delle istanze PnP.
 
 ---
 
@@ -340,10 +450,11 @@ USB\VID_10F5&PID_004C
 Prima di applicare la procedura a un altro modello:
 
 1. verificare VID e PID corretti;
-2. controllare l’elenco prodotto dal comando di ricerca;
+2. controllare l’elenco prodotto dai comandi di ricerca;
 3. non rimuovere dispositivi non correlati;
 4. scollegare eventuali altri controller Xbox;
-5. mantenere il dongle scollegato durante la pulizia.
+5. mantenere il dongle scollegato durante la pulizia;
+6. non digitare `RIMUOVI` se l’elenco contiene dispositivi dubbi.
 
 Non eliminare, rinominare o sostituire manualmente:
 
@@ -354,9 +465,11 @@ xboxgip.sys
 
 Sono componenti Microsoft di sistema.
 
-## Informazioni utili per le ricerche
+---
 
-Questa guida riguarda problemi come:
+## Problemi trattati da questa guida
+
+Questa procedura può essere rilevante per ricerche e sintomi come:
 
 - Turtle Beach Stealth 600 Gen 2 USB BSOD;
 - schermata blu `Wdf01000.sys`;
@@ -367,12 +480,13 @@ Questa guida riguarda problemi come:
 - Xbox Controller Codice 28;
 - `SYSTEM_THREAD_EXCEPTION_NOT_HANDLED 7E`;
 - `USB\VID_10F5&PID_004C`;
-- pulizia dispositivi Plug and Play con PowerShell.
+- pulizia dei dispositivi Plug and Play con PowerShell;
+- BSOD continuo con dongle USB collegato.
 
 ---
 
 ## Nota finale
 
-Questa procedura descrive un caso reale e riproducibile risolto senza formattare il computer.
+Questa procedura descrive un caso reale e riproducibile, risolto senza formattare il computer e senza sostituire le cuffie.
 
-La configurazione di ogni sistema può essere diversa: controllare sempre gli identificativi hardware e l’elenco delle periferiche prima di eseguire comandi di rimozione.
+La configurazione di ogni sistema può essere diversa: controllare sempre gli identificativi hardware e l’elenco delle periferiche prima di eseguire qualsiasi comando di rimozione.
