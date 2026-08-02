@@ -490,3 +490,13 @@ Questa procedura può essere rilevante per ricerche e sintomi come:
 Questa procedura descrive un caso reale e riproducibile, risolto senza formattare il computer e senza sostituire le cuffie.
 
 La configurazione di ogni sistema può essere diversa: controllare sempre gli identificativi hardware e l’elenco delle periferiche prima di eseguire qualsiasi comando di rimozione.
+
+
+### Script automatico
+
+Per automatizzare la pulizia è disponibile:
+
+[Scarica lo script `reset-stealth600-pnp.bat`](tools/reset-stealth600-pnp.bat)
+
+> Eseguire il file con **tasto destro → Esegui come amministratore**.
+> Chiudere Turtle Beach Control Center e scollegare eventuali altri controller Xbox prima dell’esecuzione.
